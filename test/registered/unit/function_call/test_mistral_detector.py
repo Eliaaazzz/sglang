@@ -251,6 +251,26 @@ class TestMistralDetector(CustomTestCase):
         params = json.loads("".join(c.parameters for c in all_calls))
         self.assertEqual(params, {"city": "Beijing"})
 
+    def test_streaming_comma_after_a_call_is_content(self):
+        """Only a comma inside an open JSON array starts another call; one after
+        a compact call or a closed array is content."""
+        for text in (
+            '[TOOL_CALLS]get_weather[ARGS]{"city": "Tokyo"}, and Paris?',
+            '[TOOL_CALLS] [{"name": "get_weather", "arguments": {"city": "Tokyo"}}]'
+            ", and Paris?",
+        ):
+            with self.subTest(text=text):
+                detector = MistralDetector()
+                results = [
+                    result
+                    for char in text
+                    for result in detector.parse_streaming_segments(char, self.tools)
+                ]
+                normal_text = "".join(result.normal_text for result in results)
+                self.assertEqual(normal_text, ", and Paris?")
+                names = [call.name for result in results for call in result.calls]
+                self.assertEqual([name for name in names if name], ["get_weather"])
+
 
 if __name__ == "__main__":
     import unittest

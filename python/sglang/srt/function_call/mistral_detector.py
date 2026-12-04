@@ -39,7 +39,8 @@ class MistralDetector(BaseFormatDetector):
         # Common marker shared by both JSON-array and compact formats.
         self._tool_calls_marker = "[TOOL_CALLS"
         self.eot_token = "]"
-        self.tool_call_separator = ", "
+        # Not ", " as rendered: a chunk can end between the comma and the space.
+        self.tool_call_separator = ","
         # True between a completed JSON-array call and the bracket closing the array.
         self._array_close_pending = False
 
@@ -129,6 +130,10 @@ class MistralDetector(BaseFormatDetector):
 
         # No marker: either flush as normal text or keep buffering a partial marker.
         if self._tool_calls_marker not in current_text:
+            # The next call of a JSON array goes to the base parser's separator branch.
+            if self._array_close_pending and current_text.lstrip().startswith(","):
+                self._buffer = current_text.lstrip()
+                return super().parse_streaming_increment(new_text="", tools=tools)
             if not self._ends_with_partial_token(self._buffer, self._tool_calls_marker):
                 normal_text = self._buffer
                 self._buffer = ""
