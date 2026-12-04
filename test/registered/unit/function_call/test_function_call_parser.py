@@ -6309,6 +6309,50 @@ class TestGemma4Detector(CustomTestCase):
         self.assertEqual(params1["timezone"], "UTC")
 
 
+class TestStep3Detector(unittest.TestCase):
+    def test_streaming_skips_a_call_that_does_not_parse(self):
+        """A streamed call that does not parse is skipped: the next call arrives
+        once, and the text after the tool block still streams."""
+        tools = [
+            Tool(
+                type="function",
+                function=Function(
+                    name="get_time",
+                    parameters={
+                        "type": "object",
+                        "properties": {"timezone": {"type": "string"}},
+                    },
+                ),
+            )
+        ]
+        text = (
+            "<｜tool_calls_begin｜>\n"
+            "<｜tool_call_begin｜>\nfunction<｜tool_sep｜>garbage<｜tool_call_end｜>\n"
+            "<｜tool_call_begin｜>\nfunction<｜tool_sep｜>"
+            '<steptml:invoke name="get_time">'
+            '<steptml:parameter name="timezone">UTC</steptml:parameter>'
+            "</steptml:invoke><｜tool_call_end｜>\n"
+            "<｜tool_calls_end｜> Done."
+        )
+        for chunks in ([text], list(text)):
+            with self.subTest(num_chunks=len(chunks)):
+                parser = FunctionCallParser(tools=tools, tool_call_parser="step3")
+                results = [parser.parse_stream_chunk(chunk) for chunk in chunks]
+                results.append(parser.parse_stream_end())
+                calls = [call for _, items in results for call in items]
+
+                content = "".join(content for content, _ in results)
+                self.assertEqual(content.strip(), "Done.")
+                self.assertEqual(
+                    [(call.tool_index, call.name) for call in calls if call.name],
+                    [(0, "get_time")],
+                )
+                self.assertEqual(
+                    json.loads("".join(call.parameters for call in calls)),
+                    {"timezone": "UTC"},
+                )
+
+
 class TestGetSchemaProperties(unittest.TestCase):
     def test_flat_properties(self):
         schema = {"type": "object", "properties": {"a": {"type": "string"}}}

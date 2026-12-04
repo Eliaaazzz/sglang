@@ -207,24 +207,13 @@ class Step3Detector(BaseFormatDetector):
                     self._buffer = ""
                     return StreamingParseResult(normal_text=normal_text)
 
-        # We're inside the tool block
-        calls: List[ToolCallItem] = []
-
-        # Check if tool block is ending
-        if self.eot_token in self._buffer:
-            idx = self._buffer.find(self.eot_token)
-
-            # If we're in the middle of a tool call, we need to handle it
+        # We're inside the tool block. It ends at eot_token once no call before
+        # it is left to parse; each step parses one call.
+        idx = self._buffer.find(self.eot_token)
+        pending = self.tool_call_end if self._in_tool_call else self.tool_call_begin
+        if idx != -1 and pending not in self._buffer[:idx]:
             if self._in_tool_call:
-                # The buffer before eot_token might contain the end of the current tool call
-                before_eot = self._buffer[:idx]
-                if self.tool_call_end in before_eot:
-                    # Parse this final tool call
-                    result = self._parse_partial_tool_call(tools)
-                    calls.extend(result.calls)
-                else:
-                    # Incomplete tool call - log warning
-                    logger.warning("Tool block ended with incomplete tool call")
+                logger.warning("Tool block ended with incomplete tool call")
 
             remaining = self._buffer[idx + len(self.eot_token) :]
             self._buffer = ""
@@ -233,7 +222,7 @@ class Step3Detector(BaseFormatDetector):
             # Reset any partial tool call state
             self._reset_streaming_state()
 
-            return StreamingParseResult(normal_text=remaining, calls=calls)
+            return StreamingParseResult(normal_text=remaining)
 
         # Check if we're in a tool call or need to start one
         if not self._in_tool_call:
@@ -252,19 +241,26 @@ class Step3Detector(BaseFormatDetector):
 
         # Parse partial tool call
         if self._in_tool_call:
-            return self._parse_partial_tool_call(tools)
+            result = self._parse_partial_tool_call(tools)
+            if self._in_tool_call and self.tool_call_end in self._buffer:
+                # A finished call that did not parse; skip it so the block can end.
+                self._buffer = self._buffer.split(self.tool_call_end, 1)[1]
+                self._reset_streaming_state()
+            return result
 
         return StreamingParseResult()
 
     def _parse_partial_tool_call(self, tools: List[Tool]) -> StreamingParseResult:
         """Parse partial tool call for streaming scenarios."""
         calls = []
+        # Later calls may already be buffered; read this one only.
+        call_text = self._buffer.split(self.tool_call_end, 1)[0]
 
         # Check if we have tool_sep (means we're past the type declaration)
-        if self.tool_sep not in self._buffer:
+        if self.tool_sep not in call_text:
             return StreamingParseResult(calls=calls)  # Wait for more text
 
-        type_part, invoke_part = self._buffer.split(self.tool_sep, 1)
+        type_part, invoke_part = call_text.split(self.tool_sep, 1)
         if type_part.strip() != "function":
             # Invalid tool type, skip this tool call
             self._reset_streaming_state()

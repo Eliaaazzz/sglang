@@ -554,14 +554,10 @@ NOT_COVERED = {
     ),
 }
 
-_SECTION_END_DROPS_CALLS = "section end discards buffered calls"
-
 
 # (parser, mode) pairs that fail on main. Remove an entry when its fix lands.
 KNOWN_FAILURES = {
     ("hermes", "both_calls_in_one_chunk"): "`</tool_call>` leaks into content",
-    ("step3", "one_call_per_chunk"): _SECTION_END_DROPS_CALLS,
-    ("step3", "both_calls_in_one_chunk"): _SECTION_END_DROPS_CALLS,
 }
 
 _REQUEST = ChatCompletionRequest(
